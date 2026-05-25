@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SDN Traffic Monitor</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700&display=swap');
+
+  :root {
+    --bg: #050a0f;
+    --panel: #0a1520;
+    --border: #0d3050;
+    --accent: #00d4ff;
+    --accent2: #00ff9d;
+    --accent3: #ff6b35;
+    --warn: #ffcc00;
+    --text: #c8e6f5;
+    --muted: #4a7a9b;
+    --glow: 0 0 20px rgba(0,212,255,0.3);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Exo 2', sans-serif;
+    min-height: 100vh;
+  }
+
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none; z-index: 0;
+  }
+
+  .container { position: relative; z-index: 1; padding: 20px; max-width: 1400px; margin: 0 auto; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 24px; border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+    background: linear-gradient(90deg, rgba(0,212,255,0.05), transparent);
+  }
+
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-icon {
+    width: 36px; height: 36px; border: 2px solid var(--accent);
+    border-radius: 8px; display: flex; align-items: center; justify-content: center;
+    font-size: 18px; animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 10px rgba(0,212,255,0.3); }
+    50% { box-shadow: 0 0 25px rgba(0,212,255,0.7); }
+  }
+
+  h1 { font-family: 'Share Tech Mono', monospace; font-size: 1.1rem; color: var(--accent); letter-spacing: 3px; text-transform: uppercase; }
+  .subtitle { font-size: 0.7rem; color: var(--muted); letter-spacing: 2px; margin-top: 2px; }
+
+  .status-bar { display: flex; align-items: center; gap: 20px; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent2); box-shadow: 0 0 10px var(--accent2); animation: blink 1.5s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  .status-text { font-family: 'Share Tech Mono', monospace; font-size: 0.75rem; color: var(--accent2); }
+  .uptime { font-family: 'Share Tech Mono', monospace; font-size: 0.75rem; color: var(--muted); }
+
+  .stats-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 24px; }
+
+  .stat-card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px; position: relative; overflow: hidden;
+    transition: border-color 0.3s;
+  }
+  .stat-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--accent); }
+  .stat-card:nth-child(2)::before { background: var(--accent2); }
+  .stat-card:nth-child(3)::before { background: var(--accent3); }
+  .stat-card:nth-child(4)::before { background: var(--warn); }
+  .stat-card:nth-child(5)::before { background: #bf5fff; }
+
+  .stat-label { font-size: 0.6rem; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .stat-value { font-family: 'Share Tech Mono', monospace; font-size: 2rem; font-weight: 700; color: var(--accent); line-height: 1; }
+  .stat-card:nth-child(2) .stat-value { color: var(--accent2); }
+  .stat-card:nth-child(3) .stat-value { color: var(--accent3); }
+  .stat-card:nth-child(4) .stat-value { color: var(--warn); }
+  .stat-card:nth-child(5) .stat-value { color: #bf5fff; }
+  .stat-sub { font-size: 0.68rem; color: var(--muted); margin-top: 6px; }
+
+  .main-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; margin-bottom: 20px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; border-bottom: 1px solid var(--border);
+    background: rgba(0,212,255,0.03);
+  }
+  .panel-title { font-family: 'Share Tech Mono', monospace; font-size: 0.75rem; letter-spacing: 2px; color: var(--accent); text-transform: uppercase; }
+  .panel-badge { font-family: 'Share Tech Mono', monospace; font-size: 0.65rem; padding: 2px 8px; border-radius: 4px; background: rgba(0,212,255,0.1); color: var(--accent); border: 1px solid rgba(0,212,255,0.3); }
+
+  #topology-canvas { width: 100%; height: 340px; display: block; }
+
+  .link-item { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .link-label { font-family: 'Share Tech Mono', monospace; font-size: 0.7rem; color: var(--muted); width: 80px; flex-shrink: 0; }
+  .link-bar-wrap { flex: 1; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden; }
+  .link-bar { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width 0.5s ease; min-width: 2px; }
+  .link-count { font-family: 'Share Tech Mono', monospace; font-size: 0.7rem; color: var(--accent); width: 30px; text-align: right; }
+
+  .sw-table { width: 100%; border-collapse: collapse; }
+  .sw-table th { font-size: 0.6rem; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+  .sw-table td { font-family: 'Share Tech Mono', monospace; font-size: 0.72rem; padding: 8px; border-bottom: 1px solid rgba(13,48,80,0.5); color: var(--text); }
+  .sw-table tr:last-child td { border-bottom: none; }
+  .sw-table tr:hover td { background: rgba(0,212,255,0.03); }
+  .sw-id { color: var(--accent); font-weight: 600; }
+
+  .path-item { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; margin-bottom: 6px; background: rgba(0,212,255,0.03); border: 1px solid rgba(13,48,80,0.8); font-family: 'Share Tech Mono', monospace; font-size: 0.68rem; }
+  .path-mac { color: var(--muted); }
+  .path-arrow { color: var(--accent3); }
+  .path-route { color: var(--accent2); margin-left: auto; }
+
+  .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .scroll-body { max-height: 220px; overflow-y: auto; padding: 16px; }
+  .scroll-body::-webkit-scrollbar { width: 4px; }
+  .scroll-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .no-data { color: var(--muted); font-size: 0.75rem; font-family: 'Share Tech Mono', monospace; padding: 20px; text-align: center; }
+  .panel-body { padding: 16px; }
+
+  /* Legend */
+  .legend { display: flex; gap: 16px; padding: 8px 18px; border-top: 1px solid var(--border); }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 0.65rem; color: var(--muted); }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="logo">
+      <div class="logo-icon">⬡</div>
+      <div>
+        <h1>SDN Traffic Monitor</h1>
+        <div class="subtitle">Software-Defined Networking · Traffic Engineering Simulator</div>
+      </div>
+    </div>
+    <div class="status-bar">
+      <div class="status-dot" id="statusDot"></div>
+      <div class="status-text" id="statusText">CONNECTING...</div>
+      <div class="uptime" id="uptimeText">UPTIME: --</div>
+    </div>
+  </header>
+
+  <!-- Stats: now 5 cards including hosts -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-label">Connected Switches</div>
+      <div class="stat-value" id="statSwitches">0</div>
+      <div class="stat-sub">OpenFlow 1.3 nodes</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Known Hosts</div>
+      <div class="stat-value" id="statHosts">0</div>
+      <div class="stat-sub">discovered via ARP</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Active Flow Paths</div>
+      <div class="stat-value" id="statPaths">0</div>
+      <div class="stat-sub">load-balanced routes</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Total Flows Installed</div>
+      <div class="stat-value" id="statFlows">0</div>
+      <div class="stat-sub">across all switches</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Active Links</div>
+      <div class="stat-value" id="statLinks">0</div>
+      <div class="stat-sub">inter-switch links</div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <!-- Topology with hosts -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Network Topology</span>
+        <span class="panel-badge" id="topoBadge">0 nodes</span>
+      </div>
+      <canvas id="topology-canvas"></canvas>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#00d4ff;box-shadow:0 0 6px #00d4ff"></div> Switch</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#00ff9d;box-shadow:0 0 6px #00ff9d"></div> Host (discovered)</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#4a7a9b"></div> Host (undiscovered)</div>
+      </div>
+    </div>
+
+    <!-- Link Load -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Link Load Distribution</span>
+        <span class="panel-badge">flows per link</span>
+      </div>
+      <div class="panel-body scroll-body" id="linkLoadPanel">
+        <div class="no-data">Waiting for traffic data...</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-grid">
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Switch Statistics</span>
+        <span class="panel-badge">per switch</span>
+      </div>
+      <div class="panel-body" id="switchStatsPanel">
+        <div class="no-data">No switch data yet...</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Active Routing Paths</span>
+        <span class="panel-badge" id="pathsBadge">0 paths</span>
+      </div>
+      <div class="scroll-body" id="pathsPanel">
+        <div class="no-data">No active paths yet. Run pingall in Mininet.</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const API = 'http://127.0.0.1:8080/stats';
+
+async function fetchData() {
+  try {
+    const res = await fetch(API);
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    updateDashboard(data);
+    setStatus(true);
+  } catch(e) {
+    setStatus(false);
+  }
+}
+
+function setStatus(online) {
+  const dot = document.getElementById('statusDot');
+  const text = document.getElementById('statusText');
+  dot.style.background = online ? 'var(--accent2)' : 'var(--accent3)';
+  dot.style.boxShadow  = online ? '0 0 10px var(--accent2)' : '0 0 10px var(--accent3)';
+  text.style.color     = online ? 'var(--accent2)' : 'var(--accent3)';
+  text.textContent     = online ? 'LIVE' : 'OFFLINE — Is controller running?';
+}
+
+function fmt(n) {
+  if (n >= 1e9) return (n/1e9).toFixed(1)+'G';
+  if (n >= 1e6) return (n/1e6).toFixed(1)+'M';
+  if (n >= 1e3) return (n/1e3).toFixed(1)+'K';
+  return n;
+}
+
+function fmtUptime(s) {
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = s%60;
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+}
+
+function updateDashboard(d) {
+  document.getElementById('uptimeText').textContent = 'UPTIME: ' + fmtUptime(d.uptime);
+  document.getElementById('statSwitches').textContent = d.switches;
+  document.getElementById('statHosts').textContent    = d.hosts;
+  document.getElementById('statPaths').textContent    = d.active_paths;
+  document.getElementById('statFlows').textContent    = d.total_flows;
+  document.getElementById('statLinks').textContent    = d.sw_links.length;
+
+  const totalNodes = d.switches + d.hosts;
+  document.getElementById('topoBadge').textContent =
+    `${d.switches} switches · ${d.hosts} hosts · ${d.sw_links.length} links`;
+
+  drawTopology(d.switch_nodes, d.host_nodes, d.sw_links);
+  renderLinkLoad(d.sw_links);
+  renderSwitchStats(d.switch_stats);
+  renderPaths(d.flow_paths);
+}
+
+// ── Topology: switches in circle, hosts around their switch ──
+function drawTopology(switches, hosts, links) {
+  const canvas = document.getElementById('topology-canvas');
+  const W = canvas.offsetWidth, H = 340;
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+
+  if (!switches.length) return;
+
+  // Position switches in a circle
+  const cx = W/2, cy = H/2 - 10;
+  const swR = Math.min(W, H) * 0.28;
+  const swPos = {};
+  switches.forEach((sw, i) => {
+    const angle = (2*Math.PI*i/switches.length) - Math.PI/2;
+    swPos[sw.id] = { x: cx + swR*Math.cos(angle), y: cy + swR*Math.sin(angle) };
+  });
+
+  // Group hosts by switch
+  const hostsBySw = {};
+  switches.forEach(sw => hostsBySw[`S${sw.dpid}`] = []);
+  hosts.forEach(h => {
+    const key = `S${h.dpid}`;
+    if (hostsBySw[key]) hostsBySw[key].push(h);
+  });
+
+  // For each switch, place up to 4 hosts around it
+  const hostPos = {};
+  switches.forEach(sw => {
+    const sp = swPos[sw.id];
+    const swHosts = hostsBySw[sw.id] || [];
+    // Direction away from center
+    const dx = sp.x - cx, dy = sp.y - cy;
+    const len = Math.sqrt(dx*dx+dy*dy)||1;
+    const baseAngle = Math.atan2(dy, dx);
+    const hostDist = 58;
+    const spread = Math.PI * 0.55;
+
+    // Always show 4 host slots per switch
+    for (let j = 0; j < 4; j++) {
+      const angle = baseAngle - spread/2 + (spread/3)*j;
+      const hx = sp.x + hostDist*Math.cos(angle);
+      const hy = sp.y + hostDist*Math.sin(angle);
+      const hkey = `${sw.id}_h${j}`;
+      hostPos[hkey] = { x: hx, y: hy, host: swHosts[j] || null };
+    }
+  });
+
+  // Draw switch-switch links
+  const maxLoad = Math.max(1, ...links.map(l => l.load));
+  links.forEach(l => {
+    const a = swPos[l.source], b = swPos[l.target];
+    if (!a || !b) return;
+    const t = l.load / maxLoad;
+    ctx.strokeStyle = `rgba(${Math.floor(t*255)},${Math.floor(212-t*100)},255,${0.25+t*0.5})`;
+    ctx.lineWidth = 1 + t*2.5;
+    ctx.shadowBlur = t*12;
+    ctx.shadowColor = `rgba(0,212,255,0.6)`;
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Load label on link midpoint
+    if (l.load > 0) {
+      ctx.fillStyle = 'rgba(0,212,255,0.7)';
+      ctx.font = '9px Share Tech Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(l.load, (a.x+b.x)/2, (a.y+b.y)/2 - 4);
+    }
+  });
+
+  // Draw host lines + host nodes
+  Object.entries(hostPos).forEach(([key, hp]) => {
+    const swId = key.split('_')[0];
+    const sp = swPos[swId];
+    if (!sp) return;
+
+    const discovered = !!hp.host;
+
+    // Line from switch to host
+    ctx.strokeStyle = discovered ? 'rgba(0,255,157,0.25)' : 'rgba(74,122,155,0.15)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3,3]);
+    ctx.beginPath(); ctx.moveTo(sp.x,sp.y); ctx.lineTo(hp.x,hp.y); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Host dot
+    ctx.shadowBlur = discovered ? 8 : 0;
+    ctx.shadowColor = '#00ff9d';
+    ctx.fillStyle = discovered ? '#00ff9d' : '#1a3a5a';
+    ctx.strokeStyle = discovered ? '#00ff9d' : '#2a5a7a';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(hp.x, hp.y, 6, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Host label
+    if (hp.host && hp.host.ip) {
+      ctx.fillStyle = 'rgba(0,255,157,0.8)';
+      ctx.font = '8px Share Tech Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(hp.host.ip.split('.').pop()
+        ? '10.0.0.'+hp.host.ip.split('.').pop() : hp.host.ip,
+        hp.x, hp.y + 16);
+    }
+  });
+
+  // Draw switch nodes
+  switches.forEach(sw => {
+    const p = swPos[sw.id];
+    ctx.shadowBlur = 18; ctx.shadowColor = 'rgba(0,212,255,0.8)';
+    ctx.fillStyle = '#0a1520';
+    ctx.beginPath(); ctx.arc(p.x,p.y,20,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#00d4ff'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#00d4ff';
+    ctx.font = 'bold 12px Share Tech Mono, monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(sw.id, p.x, p.y);
+  });
+}
+
+// ── Link load bars ───────────────────────────────────────────
+function renderLinkLoad(links) {
+  const el = document.getElementById('linkLoadPanel');
+  if (!links.length) { el.innerHTML = '<div class="no-data">No links yet.</div>'; return; }
+  const maxLoad = Math.max(1, ...links.map(l => l.load));
+  el.innerHTML = links.map(l => {
+    const pct = Math.max(2, (l.load/maxLoad)*100);
+    return `<div class="link-item">
+      <span class="link-label">${l.source}↔${l.target}</span>
+      <div class="link-bar-wrap"><div class="link-bar" style="width:${pct}%"></div></div>
+      <span class="link-count">${l.load}</span>
+    </div>`;
+  }).join('');
+}
+
+// ── Switch stats ─────────────────────────────────────────────
+function renderSwitchStats(stats) {
+  const el = document.getElementById('switchStatsPanel');
+  if (!stats.length) { el.innerHTML = '<div class="no-data">No switch stats yet.</div>'; return; }
+  el.innerHTML = `<table class="sw-table">
+    <thead><tr><th>Switch</th><th>Flows</th><th>Packets</th><th>TX Bytes</th><th>RX Bytes</th></tr></thead>
+    <tbody>${stats.map(s => `<tr>
+      <td class="sw-id">${s.id}</td>
+      <td>${s.flows}</td><td>${fmt(s.packets)}</td>
+      <td>${fmt(s.tx_bytes)}</td><td>${fmt(s.rx_bytes)}</td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+
+// ── Active paths ─────────────────────────────────────────────
+function renderPaths(paths) {
+  const el = document.getElementById('pathsPanel');
+  document.getElementById('pathsBadge').textContent = `${paths.length} paths`;
+  if (!paths.length) { el.innerHTML = '<div class="no-data">No active paths. Run pingall in Mininet.</div>'; return; }
+  el.innerHTML = paths.map(p => `
+    <div class="path-item">
+      <span class="path-mac">${p.src}</span>
+      <span class="path-arrow">→</span>
+      <span class="path-mac">${p.dst}</span>
+      <span class="path-route">S${p.path.join('→S')}</span>
+    </div>`).join('');
+}
+
+fetchData();
+setInterval(fetchData, 3000);
+</script>
+</body>
+</html>
